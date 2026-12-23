@@ -1,3 +1,4 @@
+
 name: Build FamilyTap APK
 
 on:
@@ -34,8 +35,8 @@ jobs:
         working-directory: source/familytap
         run: flutter create --platforms=android .
 
-     - name: Remove default Flutter test
-      run: rm -f source/familytap/test/widget_test.dart
+      - name: Remove default Flutter test
+        run: rm -f source/familytap/test/widget_test.dart
 
       - name: Install dependencies
         working-directory: source/familytap
