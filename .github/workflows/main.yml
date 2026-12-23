@@ -1,0 +1,59 @@
+name: Build FamilyTap APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'familytap_source_v0.1.zip'
+      - '.github/workflows/main.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          channel: stable
+
+      - name: Extract FamilyTap source
+        run: |
+          test -f familytap_source_v0.1.zip
+          unzip -q familytap_source_v0.1.zip -d source
+          test -f source/familytap/pubspec.yaml
+
+      - name: Generate Android project
+        working-directory: source/familytap
+        run: flutter create --platforms=android .
+
+      - name: Install dependencies
+        working-directory: source/familytap
+        run: flutter pub get
+
+      - name: Analyze code
+        working-directory: source/familytap
+        run: flutter analyze
+
+      - name: Run tests
+        working-directory: source/familytap
+        run: flutter test
+
+      - name: Build APK
+        working-directory: source/familytap
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: familytap-android-apk
+          path: source/familytap/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
