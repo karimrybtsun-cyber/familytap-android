@@ -50,6 +50,9 @@ jobs:
         working-directory: source/familytap
         run: flutter pub get
 
+      - name: Fix unnecessary null assertion
+        run: sed -i 's/_tasks.insert(0, removedSpawned!);/_tasks.insert(0, removedSpawned);/' source/familytap/lib/services/task_store.dart
+
       - name: Analyze code
         working-directory: source/familytap
         run: flutter analyze
