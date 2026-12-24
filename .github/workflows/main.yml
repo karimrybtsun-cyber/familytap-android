@@ -1,4 +1,3 @@
-
 name: Build FamilyTap APK
 
 on:
@@ -14,24 +13,22 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
-            distribution: temurin
-            java-version: '17'
+          distribution: temurin
+          java-version: '17'
 
-      
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.35.7'
           channel: stable
+          cache: true
 
       - name: Extract FamilyTap source
         run: |
@@ -42,6 +39,9 @@ jobs:
       - name: Generate Android project
         working-directory: source/familytap
         run: flutter create --platforms=android .
+
+      - name: Apply FamilyTap manifest
+        run: cp source/familytap/ci/AndroidManifest.xml source/familytap/android/app/src/main/AndroidManifest.xml
 
       - name: Remove default Flutter test
         run: rm -f source/familytap/test/widget_test.dart
