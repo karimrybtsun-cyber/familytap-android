@@ -111,6 +111,50 @@ jobs:
           print("Gradle: 8.13")
           PY
 
+      - name: Migrate Kotlin compiler options
+        working-directory: source/familytap
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle.kts")
+          if not path.is_file():
+              raise SystemExit("ОШИБКА: android/app/build.gradle.kts не найден.")
+
+          code = path.read_text(encoding="utf-8")
+
+          if not re.search(
+              r"targetCompatibility\s*=\s*JavaVersion\.VERSION_11\b",
+              code,
+          ):
+              raise SystemExit(
+                  "ОШИБКА: цель Java отличается от ожидаемой Java 11."
+              )
+
+          old_options = (
+              r"kotlinOptions\s*\{\s*"
+              r"jvmTarget\s*=\s*JavaVersion\.VERSION_11\.toString\(\)"
+              r"\s*\}"
+          )
+          code, count = re.subn(old_options, "", code)
+
+          if count != 1:
+              raise SystemExit(
+                  "ОШИБКА: не удалось однозначно найти старый блок kotlinOptions."
+              )
+
+          code += """
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+              }
+          }
+          """
+          path.write_text(code, encoding="utf-8")
+          print("Настройка Kotlin переведена на compilerOptions с JVM 11.")
+          PY
+
       - name: Apply FamilyTap manifest
         run: cp source/familytap/ci/AndroidManifest.xml source/familytap/android/app/src/main/AndroidManifest.xml
 
