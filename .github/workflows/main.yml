@@ -32,9 +32,23 @@ jobs:
 
       - name: Extract FamilyTap source
         run: |
-          test -f familytap_source_v0.1.zip
-          unzip -q familytap_source_v0.1.zip -d source
-          test -f source/familytap/pubspec.yaml
+         echo "Файлы в корне репозитория:"
+         ls -la
+
+           if [ ! -f familytap_source_v0.1.zip ]; then
+          echo "ОШИБКА: архив не найден в этом коммите."
+          exit 1
+           fi
+
+          echo "Содержимое архива:"
+          unzip -Z1 familytap_source_v0.1.zip | sed -n '1,40p'
+
+         unzip -q familytap_source_v0.1.zip -d source
+
+            if [ ! -f source/familytap/pubspec.yaml ]; then
+          echo "ОШИБКА: pubspec.yaml не найден по ожидаемому пути."
+          exit 1
+            fi
 
       - name: Generate Android project
         working-directory: source/familytap
