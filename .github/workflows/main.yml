@@ -47,6 +47,70 @@ jobs:
         working-directory: source/familytap
         run: flutter create --platforms=android .
 
+      - name: Update Android build tools
+        working-directory: source/familytap
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [
+              Path("android/settings.gradle"),
+              Path("android/settings.gradle.kts"),
+          ]
+          settings = next((p for p in candidates if p.is_file()), None)
+
+          if settings is None:
+              raise SystemExit("ОШИБКА: файл настроек Gradle не найден.")
+
+          text = settings.read_text(encoding="utf-8")
+
+          def update_plugin(content, plugin_id, version):
+              escaped = re.escape(plugin_id)
+              pattern = (
+                  r"""(id\s*(?:\(\s*['"]"""
+                  + escaped
+                  + r"""['"]\s*\)|['"]"""
+                  + escaped
+                  + r"""['"])\s+version\s+['"])[^'"]+(['"])"""
+              )
+              result, count = re.subn(
+                  pattern,
+                  lambda match: match.group(1) + version + match.group(2),
+                  content,
+              )
+              if count != 1:
+                  raise SystemExit(
+                      f"ОШИБКА: не удалось обновить {plugin_id}; "
+                      f"найдено совпадений: {count}"
+                  )
+              print(f"{plugin_id}: {version}")
+              return result
+
+          text = update_plugin(text, "com.android.application", "8.13.2")
+          text = update_plugin(text, "org.jetbrains.kotlin.android", "2.3.0")
+          settings.write_text(text, encoding="utf-8")
+
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          if not wrapper.is_file():
+              raise SystemExit("ОШИБКА: gradle-wrapper.properties не найден.")
+
+          wrapper_text = wrapper.read_text(encoding="utf-8")
+          wrapper_text, count = re.subn(
+              r"(?m)^distributionUrl=.*$",
+              lambda match: (
+                  r"distributionUrl=https\://services.gradle.org/"
+                  r"distributions/gradle-8.13-all.zip"
+              ),
+              wrapper_text,
+          )
+          if count != 1:
+              raise SystemExit("ОШИБКА: не удалось обновить Gradle wrapper.")
+
+          wrapper.write_text(wrapper_text, encoding="utf-8")
+          print("Gradle: 8.13")
+          PY
+
       - name: Apply FamilyTap manifest
         run: cp source/familytap/ci/AndroidManifest.xml source/familytap/android/app/src/main/AndroidManifest.xml
 
