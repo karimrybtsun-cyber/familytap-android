@@ -256,6 +256,25 @@ jobs:
       - name: Generate Android project
         working-directory: source/familytap
         run: flutter create --platforms=android .
+      - name: Configure Firebase
+        working-directory: source/familytap
+        env:
+          GOOGLE_SERVICES_CONFIG: ${{ secrets.FAMILYTAP_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_CONFIG" ]; then
+            echo "Секрет FAMILYTAP_GOOGLE_SERVICES_JSON не найден."
+            exit 1
+          fi
+
+          printf '%s' "$GOOGLE_SERVICES_CONFIG" > android/app/google-services.json
+          python3 -m json.tool android/app/google-services.json > /dev/null
+
+          if [ ! -f ci/configure_firebase_gradle.py ]; then
+            echo "Не найден ci/configure_firebase_gradle.py."
+            exit 1
+          fi
+
+          python3 ci/configure_firebase_gradle.py
 
       - name: Update Android build tools
         working-directory: source/familytap
