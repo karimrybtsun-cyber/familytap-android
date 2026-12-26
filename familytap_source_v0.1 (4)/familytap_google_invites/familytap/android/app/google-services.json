@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "344873985602",
+    "project_id": "familytap-75685",
+    "storage_bucket": "familytap-75685.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:344873985602:android:88d1f07eec32fada882fdb",
+        "android_client_info": {
+          "package_name": "com.example.familytap"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDvymetRO2rMHg2l-UFQ5XDdKdlUnD7h8k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
