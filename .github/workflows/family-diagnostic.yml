@@ -1,0 +1,97 @@
+name: Family diagnostic patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build diagnostic archive
+        run: |
+          python3 - <<'PY'
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          SOURCE = Path("familytap_source_v0.1.zip")
+          TARGET = Path("patched/familytap_source_v0.1.zip")
+          ENTRY = "familytap_google_invites/familytap/lib/screens/family_hub_screen.dart"
+
+          ANCHOR_AUTH = "final _auth = GoogleAuthService();"
+          ANCHOR_FAMILIES = "final _families = FamilyRepository();"
+
+          PATCHED_AUTH = "late final _auth = GoogleAuthService();"
+          PATCHED_FAMILIES = "late final _families = FamilyRepository();"
+
+          if not SOURCE.is_file():
+              sys.exit(
+                  "ОШИБКА: нет familytap_source_v0.1.zip "
+                  "в корне репозитория."
+              )
+
+          with zipfile.ZipFile(SOURCE) as archive:
+              broken = archive.testzip()
+              if broken is not None:
+                  sys.exit(f"ОШИБКА: повреждена запись архива: {broken}")
+
+              matches = [
+                  name for name in archive.namelist()
+                  if name == ENTRY
+              ]
+              if len(matches) != 1:
+                  sys.exit(
+                      f"ОШИБКА: файл {ENTRY} найден {len(matches)} раз, "
+                      "ожидается 1."
+                  )
+
+              text = archive.read(ENTRY).decode("utf-8")
+
+              already_auth = PATCHED_AUTH in text
+              already_families = PATCHED_FAMILIES in text
+              auth_count = text.count(ANCHOR_AUTH)
+              families_count = text.count(ANCHOR_FAMILIES)
+
+              if already_auth and already_families:
+                  print("Патч уже применён.")
+              elif already_auth or already_families:
+                  sys.exit(
+                      "ОШИБКА: патч применён частично, "
+                      "результат не записан."
+                  )
+              elif auth_count != 1 or families_count != 1:
+                  sys.exit(
+                      f"ОШИБКА: якорь _auth найден {auth_count} раз, "
+                      f"_families — {families_count} раз, ожидается ровно 1."
+                  )
+              else:
+                  text = text.replace(ANCHOR_AUTH, PATCHED_AUTH, 1)
+                  text = text.replace(ANCHOR_FAMILIES, PATCHED_FAMILIES, 1)
+                  print("Добавлен late final к двум строкам.")
+
+              TARGET.parent.mkdir(parents=True, exist_ok=True)
+              with zipfile.ZipFile(TARGET, "w") as output:
+                  output.comment = archive.comment
+                  for info in archive.infolist():
+                      data = archive.read(info)
+                      if info.filename == ENTRY:
+                          data = text.encode("utf-8")
+                      output.writestr(info, data)
+
+          print("Готово:", TARGET)
+          PY
+
+      - name: Upload diagnostic archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: familytap-family-test
+          path: patched/familytap_source_v0.1.zip
+          if-no-files-found: error
+          retention-days: 14
