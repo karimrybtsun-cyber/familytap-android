@@ -43,6 +43,216 @@ jobs:
 
           mv source/familytap_google_invites/familytap source/familytap
 
+      - name: Patch date parser and add chat tests
+        working-directory: source/familytap
+        run: |
+          python3 - <<'PY'
+          #!/usr/bin/env python3
+          """Точечный патч lib/services/task_date_parser.dart для GitHub Actions.
+
+          Добавляет:
+            * разбор явной даты «26 января» с выбором ближайшего года;
+            * удаление квалификаторов времени «утра/дня/вечера/ночи» и перевод
+              «вечера»/«дня» в 24-часовой формат;
+            * капитализацию названия после удаления даты и времени.
+
+          Правила безопасности:
+            * каждый якорь должен встречаться в файле ровно один раз;
+            * при любом расхождении скрипт печатает причину, завершается с кодом 1
+              и НЕ записывает файл;
+            * остальные сценарии парсера не изменяются.
+          """
+
+          from __future__ import annotations
+
+          import sys
+          from pathlib import Path
+
+          PATH = Path("lib/services/task_date_parser.dart")
+
+          NEW_MEMBERS = """  static final RegExp _explicitDatePattern = RegExp(
+              r'(\\d{1,2})\\s+(января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)',
+              caseSensitive: false,
+            );
+            static const Map<String, int> _months = {
+              'января': 1,
+              'февраля': 2,
+              'марта': 3,
+              'апреля': 4,
+              'мая': 5,
+              'июня': 6,
+              'июля': 7,
+              'августа': 8,
+              'сентября': 9,
+              'октября': 10,
+              'ноября': 11,
+              'декабря': 12,
+            };
+            static final RegExp _timeOfDayQualifier = RegExp(
+              r'^\\s*(утра|дня|вечера|ночи)(?=$|[\\s,.;!?])',
+              caseSensitive: false,
+            );
+
+            /// Явная дата «26 января»: ближайший год, в котором дата действительна.
+            /// Недействительные даты (30 февраля, 32 января) не нормализуются — null.
+            DateTime? _nearestExplicitDate(int day, int month, DateTime reference) {
+              final today = DateTime(reference.year, reference.month, reference.day);
+              for (var year = reference.year; year <= reference.year + 8; year += 1) {
+                final candidate = DateTime(year, month, day);
+                if (candidate.month != month || candidate.day != day) continue;
+                if (candidate.isBefore(today)) continue;
+                return DateTime(year, month, day, 9);
+              }
+              return null;
+            }
+
+          """
+
+          ANCHOR_PARSE = "  ParsedTaskDate parse(String input, {DateTime? now}) {"
+          ANCHOR_MINUTE = "    int minute = 0;"
+          ANCHOR_TIME_MATCH = (
+              "      final timeMatch = _timeWithPrepositionPattern.firstMatch(result) ??\n"
+              "          _clockTimePattern.firstMatch(result);"
+          )
+          ANCHOR_EARLY = "      if (timeMatch == null && repeatRule == RepeatRule.none) {"
+          ANCHOR_REMOVE = "        result = result.replaceRange(timeMatch.start, timeMatch.end, ' ');"
+          ANCHOR_TAIL = (
+              "        .replaceAll(RegExp(r'^[,.;:–—-]+|[,.;:–—-]+$'), '')\n"
+              "        .trim();\n"
+              "\n"
+              "    // A bare clock time does not imply a date. Never silently schedule it for today.\n"
+              "    return ParsedTaskDate(text: result, dateTime: date, repeatRule: repeatRule);"
+          )
+
+          EXPLICIT_DATE_BLOCK = """      final explicitDate = _explicitDatePattern.firstMatch(result);
+                if (explicitDate != null) {
+                  final day = int.parse(explicitDate.group(1)!);
+                  final month = _months[explicitDate.group(2)!.toLowerCase()];
+                  final parsed = month == null ? null : _nearestExplicitDate(day, month, reference);
+                  if (parsed != null) {
+                    date = parsed;
+                    hasExplicitDate = true;
+                    result = result.replaceRange(explicitDate.start, explicitDate.end, ' ');
+                  }
+                }
+
+                final timeMatch = _timeWithPrepositionPattern.firstMatch(result) ??
+                    _clockTimePattern.firstMatch(result);"""
+
+          QUALIFIER_BLOCK = """        final tail = result.substring(timeMatch.end);
+                  final qualifier = _timeOfDayQualifier.firstMatch(tail);
+                  if (qualifier != null) {
+                    final word = qualifier.group(1)!.toLowerCase();
+                    if (word == 'вечера' || word == 'дня') {
+                      if (hour < 12) hour += 12;
+                    } else if (word == 'ночи' && hour == 12) {
+                      hour = 0;
+                    }
+                    result = result.replaceRange(timeMatch.start, timeMatch.end + qualifier.end, ' ');
+                  } else {
+                    result = result.replaceRange(timeMatch.start, timeMatch.end, ' ');
+                  }"""
+
+          CAPITALIZE_TAIL = """        .replaceAll(RegExp(r'^[,.;:–—-]+|[,.;:–—-]+$'), '')
+                  .trim();
+
+              if (result.isEmpty) {
+                return ParsedTaskDate(text: input.trim(), dateTime: date, repeatRule: repeatRule);
+              }
+              result = '${result[0].toUpperCase()}${result.substring(1)}';
+
+              // A bare clock time does not imply a date. Never silently schedule it for today.
+              return ParsedTaskDate(text: result, dateTime: date, repeatRule: repeatRule);"""
+
+          REPLACEMENTS = (
+              ("объявление parse()", ANCHOR_PARSE, NEW_MEMBERS + ANCHOR_PARSE),
+              ("объявление minute", ANCHOR_MINUTE, ANCHOR_MINUTE + "\n    var hasExplicitDate = false;"),
+              ("поиск времени", ANCHOR_TIME_MATCH, EXPLICIT_DATE_BLOCK),
+              ("ранний возврат без времени", ANCHOR_EARLY,
+               "      if (timeMatch == null && repeatRule == RepeatRule.none && !hasExplicitDate) {"),
+              ("удаление времени", ANCHOR_REMOVE, QUALIFIER_BLOCK),
+              ("завершение parse()", ANCHOR_TAIL, CAPITALIZE_TAIL),
+          )
+
+
+          def main() -> int:
+              if not PATH.exists():
+                  print(f"ПАТЧ ОСТАНОВЛЕН: нет файла {PATH}", file=sys.stderr)
+                  return 1
+
+              original = PATH.read_text(encoding="utf-8")
+              text = original
+
+              for label, anchor, replacement in REPLACEMENTS:
+                  count = text.count(anchor)
+                  if count != 1:
+                      print(
+                          f"ПАТЧ ОСТАНОВЛЕН: якорь «{label}» найден {count} раз, ожидается ровно 1. "
+                          "Файл не изменён.",
+                          file=sys.stderr,
+                      )
+                      return 1
+                  text = text.replace(anchor, replacement, 1)
+
+              if text == original:
+                  print("ПАТЧ ОСТАНОВЛЕН: файл не изменился", file=sys.stderr)
+                  return 1
+
+              PATH.write_text(text, encoding="utf-8")
+              print("Патч применён:", PATH)
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY
+          cat > test/task_date_parser_chat_cases_test.dart <<'DART'
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:familytap/services/task_date_parser.dart';
+
+          void main() {
+            final parser = TaskDateParser();
+            final now = DateTime(2026, 12, 23, 9);
+
+            group('TaskDateParser chat cases', () {
+              test('parses an explicit date as the nearest year', () {
+                final result = parser.parse('26 января доктор', now: now);
+                expect(result.text, 'Доктор');
+                expect(result.dateTime, DateTime(2027, 1, 26, 9));
+              });
+
+              test('keeps the current year when the date has not passed', () {
+                final result = parser.parse('26 января доктор', now: DateTime(2026, 1, 1, 9));
+                expect(result.text, 'Доктор');
+                expect(result.dateTime, DateTime(2026, 1, 26, 9));
+              });
+
+              test('moves to the next year on the year boundary', () {
+                final result = parser.parse('1 января доктор', now: DateTime(2026, 12, 31, 9));
+                expect(result.text, 'Доктор');
+                expect(result.dateTime, DateTime(2027, 1, 1, 9));
+              });
+
+              test('does not normalize an invalid date silently', () {
+                final result = parser.parse('30 февраля доктор', now: now);
+                expect(result.text, '30 февраля доктор');
+                expect(result.dateTime, isNull);
+              });
+
+              test('strips the morning qualifier and keeps the title', () {
+                final result = parser.parse('Послезавтра в 8 утра отвезти брата', now: now);
+                expect(result.text, 'Отвезти брата');
+                expect(result.dateTime, DateTime(2026, 12, 25, 8));
+              });
+
+              test('combines an explicit date with an explicit time', () {
+                final result = parser.parse('26 января в 18:30 доктор', now: now);
+                expect(result.text, 'Доктор');
+                expect(result.dateTime, DateTime(2027, 1, 26, 18, 30));
+              });
+            });
+          }
+          DART
       - name: Generate Android project
         working-directory: source/familytap
         run: flutter create --platforms=android .
